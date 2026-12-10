@@ -1,0 +1,13 @@
+services:
+  - type: web
+    name: kul-messages
+    runtime: static
+    buildCommand: echo "Static site ready"
+    staticPublishPath: .
+    headers:
+      - path: /*
+        name: X-Content-Type-Options
+        value: nosniff
+      - path: /*
+        name: Referrer-Policy
+        value: no-referrer
