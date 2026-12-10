@@ -10,12 +10,13 @@ after(()=>new Promise(resolve=>server.close(resolve)));
 const b64=a=>Buffer.from(a).toString('base64url');
 const token=k=>createHash('sha256').update(k).digest('base64url');
 async function create(){
+ const owner=randomBytes(32);
  const key=await webcrypto.subtle.generateKey({name:'AES-GCM',length:256},true,['encrypt','decrypt']);
  const raw=Buffer.from(await webcrypto.subtle.exportKey('raw',key));
  const iv=randomBytes(12);
  const data=await webcrypto.subtle.encrypt({name:'AES-GCM',iv},key,new TextEncoder().encode('Қазақша құпия'));
- const r=await fetch(base+'/api/messages',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({iv:b64(iv),data:b64(data),ttl:3600000,token:token(raw)})});
- assert.equal(r.status,201);return {id:(await r.json()).id,raw,key};
+ const r=await fetch(base+'/api/messages',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({iv:b64(iv),data:b64(data),ttl:3600000,token:token(raw),ownerToken:token(owner)})});
+ assert.equal(r.status,201);return {id:(await r.json()).id,raw,key,owner};
 }
 const consume=(id,t)=>fetch(base+'/api/messages/'+id+'/consume',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+t},body:'{}'});
 test('twenty competing readers receive exactly one ciphertext',async()=>{
@@ -55,4 +56,29 @@ test('lifetime status returns remaining time without consuming ciphertext',async
  assert.equal((await inspect()).status,200);
  assert.equal((await consume(id,token(raw))).status,200);
  assert.equal((await inspect()).status,404);
+});
+
+const manage=(id,t,action='owner-status')=>fetch(base+'/api/messages/'+id+'/'+action,{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+t},body:'{}'});
+test('owner status changes from waiting to read and reader has no management access',async()=>{
+ const {id,raw,owner}=await create();
+ assert.equal((await manage(id,token(raw))).status,404);
+ assert.equal((await manage(id,token(raw),'revoke')).status,404);
+ let state=await (await manage(id,token(owner))).json();assert.equal(state.state,'waiting');assert.equal(state.ownerToken,undefined);assert.equal(state.data,undefined);
+ assert.equal((await consume(id,token(raw))).status,200);
+ state=await (await manage(id,token(owner))).json();assert.equal(state.state,'read');
+ assert.equal((await (await manage(id,token(owner),'revoke')).json()).state,'read');
+});
+test('revocation prevents reading and is idempotent',async()=>{
+ const {id,raw,owner}=await create();
+ assert.equal((await (await manage(id,token(owner),'revoke')).json()).state,'revoked');
+ assert.equal((await consume(id,token(raw))).status,404);
+ assert.equal((await (await manage(id,token(owner))).json()).state,'revoked');
+ assert.equal((await (await manage(id,token(owner),'revoke')).json()).state,'revoked');
+});
+test('concurrent revoke and consume agree on exactly one terminal outcome',async()=>{
+ const {id,raw,owner}=await create();
+ const [read,revoked]=await Promise.all([consume(id,token(raw)),manage(id,token(owner),'revoke')]);
+ const state=(await revoked.json()).state;
+ assert.equal(state,read.status===200?'read':'revoked');
+ assert.equal((await consume(id,token(raw))).status,404);
 });

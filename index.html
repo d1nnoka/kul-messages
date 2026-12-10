@@ -569,6 +569,9 @@
                 margin:20px 0;
                 animation:drain 30s linear forwards
             }
+            #delivery-state { color:var(--acid); font-size:21px; margin-bottom:8px; }
+            .danger { border-color:#b5815e; color:#ffbf95; }
+            #revoke-confirm { border-top:1px solid var(--line); margin-top:18px; }
             .opening-timer {
                 color:var(--acid);
                 font:600 18px/1.5 ui-monospace,SFMono-Regular,monospace;
@@ -1029,6 +1032,28 @@
                             Сілтемені басқа адамға жіберіңіз. Оны алған адам хабарламаны бір рет ала алады. Өзіңіз ашсаңыз, сілтеме жұмсалады.
                         </p>
                     </div>
+                    <section class="result" id="management" hidden aria-label="Жіберушінің басқару бөлімі">
+                        <h3>Хабарламаны басқару</h3>
+                        <p id="delivery-state" role="status" aria-live="polite">Күйі тексеріліп жатыр…</p>
+                        <p id="delivery-detail" class="privacy"></p>
+                        <label for="management-link">Жеке басқару сілтемесі</label>
+                        <input id="management-link" readonly>
+                        <p class="privacy">Бұл сілтемені тек өзіңізде сақтаңыз. Алушыға жоғарыдағы құпия сілтемені жіберіңіз. Басқару сілтемесі хабарламаны оқымай-ақ күйін тексеруге және алдын ала жоюға мүмкіндік береді.</p>
+                        <div class="actions">
+                            <button class="secondary" id="copy-management" type="button">Басқару сілтемесін көшіру</button>
+                            <button class="secondary" id="refresh-delivery" type="button">Күйін жаңарту</button>
+                            <button class="secondary danger" id="revoke" type="button" disabled>Алдын ала жою</button>
+                        </div>
+                        <div id="revoke-confirm" hidden>
+                            <p>Хабарламаны алушы оқымай тұрып жоясыз ба? Бұл әрекетті қайтару мүмкін емес.</p>
+                            <div class="actions">
+                                <button class="secondary danger" id="confirm-revoke" type="button">Иә, хабарламаны жою</button>
+                                <button class="secondary" id="cancel-revoke" type="button">Бас тарту</button>
+                            </div>
+                        </div>
+                        <p id="management-feedback" class="privacy" role="status"></p>
+                        <p class="privacy">«Оқылды» сервердің шифрмәтінді бергенін білдіреді, адамның мәтінді оқып болғанын растамайды. Мәтінсіз күй жазбасы бастапқы ашу мерзімі аяқталғаннан кейін 24 сағатқа дейін сақталады.</p>
+                    </section>
                 </div>
             </section>
             <section class="principles" id="principles">
@@ -1127,7 +1152,7 @@
                 return fetch(API + path, {...options, cache: 'no-store', credentials: 'omit'});
             }
             let current='',timer,ticker,readingDeadline=0;
-            let senderWait,recipientWait;
+            let senderWait,recipientWait,ownerContext,ownerPoll;
             function stopReadingTimer() {
                 clearTimeout(timer);
                 clearInterval(ticker);
@@ -1160,6 +1185,82 @@
                 $('count').textContent=$('text').value.length
             }
             );
+            const deliveryLabels={waiting:'Әлі ашылмады',read:'Оқылды',revoked:'Жіберуші жойды',expired:'Мерзімі аяқталды',unavailable:'Күйі қолжетімсіз'};
+            function renderDelivery(details) {
+                $('delivery-state').textContent='Күйі: '+(deliveryLabels[details.state] || 'Белгісіз');
+                const stamp=new Date(details.changedAt).toLocaleString('kk-KZ');
+                $('delivery-detail').textContent=details.state==='waiting'
+                    ? 'Күйі әр 10 секунд сайын автоматты жаңарады.'
+                    : 'Соңғы өзгеріс: '+stamp;
+                $('revoke').disabled=details.state!=='waiting';
+                $('revoke-confirm').hidden=true;
+                if(details.state!=='waiting') {
+                    clearInterval(ownerPoll);
+                    stopWaitTimer(senderWait);
+                    $('opening-countdown').hidden=true;
+                    $('copy').disabled=true;
+                    $('preview').disabled=true;
+                }
+            }
+            async function refreshDelivery() {
+                const context=ownerContext;
+                if(!context || context.loading) return;
+                context.loading=true;
+                try {
+                    const response=await request('/api/messages/'+context.id+'/owner-status',{
+                        method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+context.token},body:'{}'
+                    });
+                    if(context!==ownerContext) return;
+                    if(response.status===404) {
+                        $('delivery-state').textContent='Күйі қолжетімсіз';
+                        $('delivery-detail').textContent='Басқару сілтемесі жарамсыз, күй жазбасының мерзімі аяқталған немесе қойма қайта іске қосылған.';
+                        $('revoke').disabled=true;clearInterval(ownerPoll);return;
+                    }
+                    if(!response.ok) throw Error('network');
+                    renderDelivery(await response.json());
+                    $('management-feedback').textContent='';
+                } catch {
+                    if(context===ownerContext) $('management-feedback').textContent='Күйін жаңарту мүмкін болмады. Интернет байланысын тексеріп, қайта көріңіз.';
+                } finally {context.loading=false;}
+            }
+            async function attachManagement(id,secret,link) {
+                clearInterval(ownerPoll);
+                ownerContext={id,token:await accessToken(un64(secret)),loading:false};
+                $('management').hidden=false;
+                $('management-link').value=link;
+                $('delivery-state').textContent='Күйі тексеріліп жатыр…';
+                $('revoke').disabled=true;
+                $('revoke-confirm').hidden=true;
+                await refreshDelivery();
+                if(!$('revoke').disabled) ownerPoll=setInterval(()=>{if(!document.hidden) refreshDelivery();},10000);
+            }
+            $('refresh-delivery').onclick=refreshDelivery;
+            $('revoke').onclick=()=>{$('revoke-confirm').hidden=false;};
+            $('cancel-revoke').onclick=()=>{$('revoke-confirm').hidden=true;};
+            $('confirm-revoke').onclick=async()=> {
+                const context=ownerContext;if(!context) return;
+                $('confirm-revoke').disabled=true;
+                $('management-feedback').textContent='Хабарлама жойылып жатыр…';
+                try {
+                    const response=await request('/api/messages/'+context.id+'/revoke',{
+                        method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+context.token},body:'{}'
+                    });
+                    if(!response.ok) throw Error('network');
+                    const details=await response.json();
+                    if(context!==ownerContext) return;
+                    renderDelivery(details);
+                    $('management-feedback').textContent=details.state==='revoked'
+                        ? 'Хабарлама жойылды. Алушы оны енді аша алмайды.'
+                        : 'Жою орындалмады: хабарлама оқылған немесе мерзімі аяқталған.';
+                } catch {
+                    $('management-feedback').textContent='Жоюды растау мүмкін болмады. Күйін жаңартып тексеріңіз.';
+                    await refreshDelivery();
+                } finally {$('confirm-revoke').disabled=false;}
+            };
+            $('copy-management').onclick=async()=> {
+                try {await navigator.clipboard.writeText($('management-link').value);$('management-feedback').textContent='Басқару сілтемесі көшірілді. Оны алушыға жібермеңіз.';}
+                catch {$('management-link').focus();$('management-link').select();$('management-feedback').textContent='Ctrl+C немесе ⌘C пернелерін басыңыз.';}
+            };
             $('form').addEventListener('submit',async e=> {
                 e.preventDefault();
                 if(!$('text').value.trim()) {
@@ -1182,9 +1283,11 @@
                     ,key,enc.encode($('text').value));
                     const raw=await crypto.subtle.exportKey('raw',key);
                     const selectedTtl=Number($('ttl').value);
+                    const ownerSecret=b64(crypto.getRandomValues(new Uint8Array(32)));
+                    const ownerToken=await accessToken(un64(ownerSecret));
                     const response=await request('/api/messages', {
                         method:'POST', headers:{'Content-Type':'application/json'},
-                        body:JSON.stringify({iv:b64(iv),data:b64(data),ttl:selectedTtl,token:await accessToken(raw)})
+                        body:JSON.stringify({iv:b64(iv),data:b64(data),ttl:selectedTtl,token:await accessToken(raw),ownerToken})
                     });
                     if(!response.ok) throw Error('server');
                     const {id,remainingMs}=await response.json();
@@ -1205,6 +1308,8 @@
                     $('text').value='';
                     $('count').textContent='0';
                     status('Капсула шифрланды. Кілт жасалды.');
+                    const managementLink=location.href.split('#')[0]+'#manage='+id+'.'+ownerSecret;
+                    await attachManagement(id,ownerSecret,managementLink);
                 }
                 catch(err) {
                     status('Капсуланы сақтау мүмкін болмады. Интернет байланысын тексеріп, қайта көріңіз. Сервердің оянуы бір минутқа созылуы мүмкін.')
@@ -1325,6 +1430,7 @@
                         ticker=setInterval(updateCountdown,200);
                         timer=setTimeout(burn,30000);
                         status('Капсула жойылды.');
+                        refreshDelivery();
                         document.querySelector('.art-label').textContent='КҮЙІ: КҮЛ';
                         document.querySelector('.object').classList.add('spent');
                     }
@@ -1362,6 +1468,7 @@
             }
             document.addEventListener('visibilitychange',()=> {
                 if(!document.hidden) {
+                    refreshDelivery();
                     senderWait?.update();
                     recipientWait?.update();
                     if(readingDeadline && Date.now()>=readingDeadline) burn();
@@ -1375,6 +1482,15 @@
                 $('dialog-body').replaceChildren()
             }
             );
+            if(location.hash.startsWith('#manage=')) {
+                const managementLink=location.href;
+                const parts=location.hash.slice(8).split('.');
+                try {history.replaceState(null,'',location.pathname+location.search);} catch {}
+                if(parts.length===2 && /^[A-Za-z0-9_-]{32}$/.test(parts[0]) && /^[A-Za-z0-9_-]{43}$/.test(parts[1])) {
+                    attachManagement(parts[0],parts[1],managementLink);
+                    $('management').scrollIntoView({behavior:'smooth',block:'center'});
+                } else status('Басқару сілтемесі жарамсыз.');
+            }
             if(location.hash.startsWith('#capsule=')) {
                 const incoming=location.href;
                 try {
