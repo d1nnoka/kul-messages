@@ -569,6 +569,13 @@
                 margin:20px 0;
                 animation:drain 30s linear forwards
             }
+            .reading-timer {
+                color:var(--acid);
+                font:600 22px/1.4 ui-monospace,SFMono-Regular,monospace;
+                font-variant-numeric:tabular-nums;
+                margin:18px 0 10px;
+            }
+            .reading-timer.urgent { color:#ffb17d; }
             .burned {
                 font-family:Georgia,serif;
                 font-style:italic;
@@ -1109,7 +1116,12 @@
             async function request(path, options) {
                 return fetch(API + path, {...options, cache: 'no-store', credentials: 'omit'});
             }
-            let current='',timer;
+            let current='',timer,ticker,readingDeadline=0;
+            function stopReadingTimer() {
+                clearTimeout(timer);
+                clearInterval(ticker);
+                readingDeadline=0;
+            }
             const b64=a=>btoa(String.fromCharCode(...new Uint8Array(a))).replaceAll('+','-').replaceAll('/','_').replaceAll('=','');
             const un64=s=>Uint8Array.from(atob(s.replaceAll('-','+').replaceAll('_','/')),c=>c.charCodeAt(0));
             const status=t=>$('status').textContent=t;
@@ -1172,6 +1184,7 @@
             }
             ;
             function show(title) {
+                stopReadingTimer();
                 $('dialog-title').textContent=title;
                 $('dialog-body').replaceChildren();
                 if(!$('dialog').open)$('dialog').showModal()
@@ -1184,7 +1197,7 @@
                 return p
             }
             function burn() {
-                clearTimeout(timer);
+                stopReadingTimer();
                 $('dialog-body').replaceChildren();
                 $('dialog-title').textContent='Сөздер өшті.';
                 para('Тек әсері қалды.','burned');
@@ -1239,12 +1252,28 @@
                         const line=document.createElement('div');
                         line.className='burnline';
                         $('dialog-body').append(line);
-                        para('Капсула жойылды. Мәтін 30 секундтан кейін экраннан өшеді.');
+                        const countdown=document.createElement('p');
+                        countdown.className='reading-timer';
+                        countdown.setAttribute('role','timer');
+                        countdown.setAttribute('aria-label','Хабарламаны оқу уақыты');
+                        countdown.setAttribute('aria-live','off');
+                        $('dialog-body').append(countdown);
+                        para('Капсула серверден жойылды. Уақыт аяқталғанда мәтін экраннан өшеді.');
                         const done=document.createElement('button');
                         done.className='secondary';
                         done.textContent='Экраннан қазір өшіру';
                         done.onclick=burn;
                         $('dialog-body').append(done);
+                        stopReadingTimer();
+                        readingDeadline=Date.now()+30000;
+                        const updateCountdown=()=> {
+                            const remaining=Math.max(0,Math.ceil((readingDeadline-Date.now())/1000));
+                            countdown.textContent='Қалған уақыт: '+remaining+' секунд';
+                            countdown.classList.toggle('urgent',remaining<=10);
+                            if(remaining===0) burn();
+                        };
+                        updateCountdown();
+                        ticker=setInterval(updateCountdown,200);
                         timer=setTimeout(burn,30000);
                         status('Капсула жойылды.');
                         document.querySelector('.art-label').textContent='КҮЙІ: КҮЛ';
@@ -1257,10 +1286,13 @@
                     }
                 }
             }
+            document.addEventListener('visibilitychange',()=> {
+                if(!document.hidden && readingDeadline && Date.now()>=readingDeadline) burn();
+            });
             $('preview').onclick=()=>consume(current);
             $('close').onclick=()=>$('dialog').close();
             $('dialog').addEventListener('close',()=> {
-                clearTimeout(timer);
+                stopReadingTimer();
                 $('dialog-body').replaceChildren()
             }
             );
