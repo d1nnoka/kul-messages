@@ -772,8 +772,8 @@
                 transition:opacity 1.4s,filter 1.4s
             }
             .object.spent {
-                opacity:.16;
-                filter:grayscale(1) blur(7px)
+                opacity:.45;
+                filter:grayscale(.8)
             }
             @media(min-width:1001px) {
                 .hero h1 {
@@ -839,6 +839,14 @@
             input[type="file"] { width:100%; font:inherit; font-size: .9rem; padding:12px; box-sizing:border-box; }
             input[type="file"]::file-selector-button { font:inherit; padding:8px 12px; margin-right:12px; cursor:pointer; }
             .file-download { display:inline-block; margin:16px 0; overflow-wrap:anywhere; }
+        .header-tools { display:flex; gap:18px; align-items:center; }
+            .languages { display:flex; padding:4px; border:1px solid var(--line); border-radius:6px; gap:2px; }
+            .languages button { border:0; background:transparent; color:var(--muted,#a8ad99); padding:10px 9px; font:600 12px/1.1 ui-monospace,monospace; cursor:pointer; }
+            .languages button[aria-pressed="true"] { background:var(--acid); color:#172006; border-radius:3px; }
+            html[lang="en"] .hero h1,html[lang="ru"] .hero h1 { font-size:clamp(65px,6vw,90px); }
+            @media(max-width:1150px) { .header-tools .tag { display:none; } }
+            @media(max-width:650px) { header { height:auto; min-height:85px; flex-wrap:wrap; gap:14px; padding-top:16px; padding-bottom:16px; } header nav { order:3; width:100%; justify-content:center; display:flex; gap:24px; font-size:13px; } .languages button { padding:10px 7px; } html[lang="en"] .hero h1,html[lang="ru"] .hero h1 {font-size:clamp(48px,10vw,65px);} }
+            @media(min-width:701px) { html[lang="en"] .hero-bottom,html[lang="ru"] .hero-bottom { margin-bottom:140px; } }
         </style>
         <meta name="description" content="КҮЛ — басқа адамға жіберілетін, AES-GCM арқылы шифрланған бір рет оқылатын хабарламалар сервисі.">
     </head>
@@ -857,9 +865,14 @@
                     Хабарлама жасау
                 </a>
             </nav>
-            <span class="tag">
-                Тыныштық криптографиясы
-            </span>
+            <div class="header-tools">
+                <span class="tag">Тыныштық криптографиясы</span>
+                <div class="languages" role="group" aria-label="Тіл / Язык / Language" data-no-translate>
+                    <button type="button" data-language="kk" lang="kk" aria-label="Қазақша" aria-pressed="true">ҚАЗ</button>
+                    <button type="button" data-language="ru" lang="ru" aria-label="Русский" aria-pressed="false">РУС</button>
+                    <button type="button" data-language="en" lang="en" aria-label="English" aria-pressed="false">ENG</button>
+                </div>
+            </div>
         </header>
         <main>
             <section class="hero">
@@ -3589,7 +3602,7 @@ var qrcode = function() {
             };
             function renderDelivery(details) {
                 $('delivery-state').textContent='Күйі: '+(deliveryLabels[details.state] || 'Белгісіз');
-                const stamp=new Date(details.changedAt).toLocaleString('kk-KZ');
+                const stamp=new Date(details.changedAt).toLocaleString(document.documentElement.lang==='en'?'en-GB':document.documentElement.lang==='ru'?'ru-RU':'kk-KZ');
                 $('delivery-detail').textContent=details.state==='waiting'
                     ? 'Күйі әр 10 секунд сайын автоматты жаңарады.'
                     : 'Соңғы өзгеріс: '+stamp;
@@ -3697,6 +3710,8 @@ var qrcode = function() {
                     if(!response.ok) throw Error('server');
                     const {id,remainingMs}=await response.json();
                     current=location.href.split('#')[0]+'#capsule='+id+'.'+b64(raw);
+                    document.querySelector('.object').classList.remove('spent');
+                    document.querySelector('.art-label').textContent='КҮЙІ: АШЫЛМАҒАН';
                     $('link').value=current;
                     $('result').hidden=false;
                     stopWaitTimer(senderWait);
@@ -3810,8 +3825,9 @@ var qrcode = function() {
                         $('dialog-title').textContent='Оқыңыз. Содан кейін жойыңыз.';
                         $('dialog-body').replaceChildren();
                         const msg=document.createElement('div');
-                        msg.className='message';
                         const content=unpackMessage(plain);
+                        msg.className='message';
+                        msg.dataset.userContent=String(Boolean(content.text));
                         msg.textContent=content.text || 'Қорғалған файл';
                         $('dialog-body').append(msg);
                         if(content.file) {
@@ -3925,6 +3941,70 @@ var qrcode = function() {
 
         
         
+        </script>
+        <script>
+        (()=> {
+            const dictionary={"КҮЛ — із қалдырмайтын сөздер": ["КҮЛ — слова без следа", "KUL — words without a trace"], "Күл — басты бет": ["Күл — главная", "KUL — home"], "Қалай жұмыс істейді": ["Как это работает", "How it works"], "Хабарлама жасау": ["Создать сообщение", "Create a message"], "Тыныштық криптографиясы": ["Криптография тишины", "Cryptography of silence"], "БІР ХАБАРЛАМА. БІР РЕТ ОҚУ.": ["ОДНО СООБЩЕНИЕ. ОДНО ПРОЧТЕНИЕ.", "ONE MESSAGE. ONE READING."], "Кейбір сөздер": ["Некоторые слова", "Some words"], "ізсіз": ["исчезают", "leave"], "жоғалады.": ["бесследно.", "no trace."], "Маңызды ойыңызды жеткізіңіз. Тек әсері қалсын. Хабарлама алғаш ашылғаннан кейін жойылады.": ["Передайте важную мысль. Пусть останется лишь впечатление. Сообщение удаляется после первого открытия.", "Share something that matters. Leave only an impression. The message is deleted after its first opening."], "Хабарламаны шифрлау": ["Зашифровать сообщение", "Encrypt a message"], "Тіркелусіз.": ["Без регистрации.", "No account."], "Артық ізсіз.": ["Без лишних следов.", "No extra traces."], "МӘҢГІ ЕМЕС": ["НЕ НАВСЕГДА", "NOT FOREVER"], "КҮЙІ: АШЫЛМАҒАН": ["СТАТУС: НЕ ОТКРЫТО", "STATUS: UNOPENED"], "КҮЙІ: КҮЛ": ["СТАТУС: ПЕПЕЛ", "STATUS: ASH"], "БИТТІК ШИФРЛАУ": ["БИТ ШИФРОВАНИЯ", "BIT ENCRYPTION"], "РЕТ ОҚУҒА БОЛАДЫ": ["ПРОЧТЕНИЕ", "READING"], "ІЗ ҚАЛДЫРУҒА СЕБЕП": ["ПРИЧИН ОСТАВЛЯТЬ СЛЕД", "REASONS TO LEAVE A TRACE"], "Жеке мәлімет құпия қалады": ["Личное остаётся личным", "Keep private things private"], "Бәрі де": ["Всё начинается", "It starts"], "өз": ["с ваших", "with your"], "сөзіңізден басталады.": ["собственных слов.", "own words."], "Сақталып қалмауы тиіс ойыңызды жазыңыз. Мәтінді шифрлаймыз, ал сілтеме оны ашатын жалғыз кілт болады.": ["Напишите то, что не должно сохраниться. Мы зашифруем текст, а ссылка станет единственным ключом к нему.", "Write something that should not stay. We encrypt the text; the link is the only key to open it."], "Құрылғыңызда шифрланады": ["Шифруется на вашем устройстве", "Encrypted on your device"], "ҚОРҒАЛҒАН КАПСУЛА": ["ЗАЩИЩЁННАЯ КАПСУЛА", "ENCRYPTED CAPSULE"], "СЕРВЕРГЕ ҚОСЫЛҒАН": ["СЕРВЕР ПОДКЛЮЧЁН", "SERVER CONNECTED"], "Хабарламаңыз": ["Ваше сообщение", "Your message"], "Кейбір ойды бір-ақ рет айтуға болады…": ["Некоторые мысли стоит сказать только один раз…", "Some things only need to be said once…"], "Сурет немесе құжат қосу": ["Добавить изображение или документ", "Attach an image or document"], "Бір файл, ең көбі 2 МБ. Файлдың өзі мен атауы браузерде шифрланады. Мәтінсіз файл жіберуге де болады.": ["Один файл до 2 МБ. Содержимое и имя шифруются в браузере. Можно отправить файл без текста.", "One file, up to 2 MB. Its contents and name are encrypted in your browser. You can send a file without text."], "Файл таңдалмаған.": ["Файл не выбран.", "No file selected."], "Файлды алып тастау": ["Убрать файл", "Remove file"], "Ашуға берілетін уақыт": ["Срок для открытия", "Time to open"], "3 минут": ["3 минуты", "3 minutes"], "1 сағат": ["1 час", "1 hour"], "24 сағат": ["24 часа", "24 hours"], "7 күн": ["7 дней", "7 days"], "Құпия сілтеме жасау": ["Создать секретную ссылку", "Create a secret link"], "Мәтін браузерде шифрланады. Серверде тек шифрмәтін сақталады. Шифрды шешетін кілт сілтеме фрагментінде қалады.": ["Текст шифруется в браузере. Сервер хранит только шифротекст. Ключ расшифровки остаётся во фрагменте ссылки.", "Text is encrypted in your browser. The server stores only ciphertext. The decryption key stays in the link fragment."], "Құпия сілтемеңіз": ["Ваша секретная ссылка", "Your secret link"], "Көшіру": ["Копировать", "Copy"], "QR-код көрсету": ["Показать QR-код", "Show QR code"], "QR-кодты жасыру": ["Скрыть QR-код", "Hide QR code"], "Бір рет ашу": ["Открыть один раз", "Open once"], "Камерамен сканерлеңіз": ["Сканируйте камерой", "Scan with your camera"], "Құпия хабарлама сілтемесінің QR-коды": ["QR-код ссылки на секретное сообщение", "QR code for the secret message link"], "QR-кодта хабарламаны ашатын толық сілтеме мен құпия кілт бар. Оны тек алушыға беріңіз. Сканерлеу хабарламаны ашпайды — алушы «Ашу және жою» түймесін басуы керек.": ["QR-код содержит полную ссылку и секретный ключ. Передавайте его только получателю. Сканирование не открывает сообщение: получатель должен нажать «Открыть и удалить».", "The QR code contains the full link and secret key. Share it only with the recipient. Scanning does not open the message: the recipient must press “Open and delete”."], "QR-кодты PNG жүктеу": ["Скачать QR-код в PNG", "Download QR as PNG"], "Сілтемені басқа адамға жіберіңіз. Оны алған адам хабарламаны бір рет ала алады. Өзіңіз ашсаңыз, сілтеме жұмсалады.": ["Отправьте ссылку получателю. Сообщение можно получить только один раз. Если откроете сами, ссылка будет использована.", "Send the link to the recipient. The message can be retrieved only once. Opening it yourself uses up the link."], "Жіберушінің басқару бөлімі": ["Управление для отправителя", "Sender controls"], "Хабарламаны басқару": ["Управление сообщением", "Manage message"], "Күйі тексеріліп жатыр…": ["Проверяем статус…", "Checking status…"], "Жеке басқару сілтемесі": ["Личная ссылка управления", "Private management link"], "Бұл сілтемені тек өзіңізде сақтаңыз. Алушыға жоғарыдағы құпия сілтемені жіберіңіз. Басқару сілтемесі хабарламаны оқымай-ақ күйін тексеруге және алдын ала жоюға мүмкіндік береді.": ["Сохраните эту ссылку только у себя. Получателю отправьте секретную ссылку выше. Ссылка управления позволяет проверить статус и удалить сообщение, не читая его.", "Keep this link to yourself. Send the secret link above to the recipient. The management link lets you check the status and revoke the message without reading it."], "Басқару сілтемесін көшіру": ["Копировать ссылку управления", "Copy management link"], "Күйін жаңарту": ["Обновить статус", "Refresh status"], "Алдын ала жою": ["Удалить заранее", "Revoke message"], "Хабарламаны алушы оқымай тұрып жоясыз ба? Бұл әрекетті қайтару мүмкін емес.": ["Удалить сообщение до того, как получатель его откроет? Это действие нельзя отменить.", "Delete the message before the recipient opens it? This cannot be undone."], "Иә, хабарламаны жою": ["Да, удалить сообщение", "Yes, delete message"], "Бас тарту": ["Отмена", "Cancel"], "«Оқылды» сервердің шифрмәтінді бергенін білдіреді, адамның мәтінді оқып болғанын растамайды. Мәтінсіз күй жазбасы бастапқы ашу мерзімі аяқталғаннан кейін 24 сағатқа дейін сақталады.": ["«Прочитано» означает, что сервер передал шифротекст, а не подтверждает прочтение человеком. Запись статуса без текста хранится до 24 часов после окончания исходного срока открытия.", "“Read” means the server delivered the ciphertext, not proof that a person read it. A status record without message content is retained for up to 24 hours after the original opening deadline."], "Жойылу тетігі": ["Механизм исчезновения", "How disappearance works"], "Сенімнің негізі —": ["В основе доверия —", "Trust starts with"], "математика.": ["математика.", "mathematics."], "Дерек аз сақталады. Уақыт шектеулі. Оқылған хабарламаны қайта ашу мүмкіндігі азаяды.": ["Меньше сохранённых данных. Ограниченное время. Прочитанное сообщение нельзя получить с сервера повторно.", "Less stored data. Limited time. A read message cannot be retrieved from the server again."], "Шифрлау": ["Шифрование", "Encryption"], "Әр хабарламаға 256 биттік кездейсоқ кілт пен жаңа инициализация векторы жасалады. Шифрлау алгоритмі — AES-GCM.": ["Для каждого сообщения создаются случайный 256-битный ключ и новый вектор инициализации. Алгоритм шифрования — AES-GCM.", "Every message gets a random 256-bit key and a fresh initialization vector. The encryption algorithm is AES-GCM."], "Ашу": ["Открытие", "Opening"], "Кілт сілтеме фрагментінде орналасады. Сілтемені алған адам капсуланы кез келген құрылғыдан бір рет аша алады.": ["Ключ находится во фрагменте ссылки. Получатель может открыть капсулу один раз с любого устройства.", "The key is in the link fragment. The recipient can open the capsule once from any device."], "Жою": ["Удаление", "Deletion"], "Сервер шифрмәтінді берген сәтте жазбаны атомарлы түрде жояды. Ашылған мәтін 30 секундтан кейін экраннан да өшеді.": ["Сервер атомарно удаляет запись при выдаче шифротекста. Открытый текст исчезает с экрана через 30 секунд.", "The server atomically deletes the record when delivering the ciphertext. Opened text disappears from the screen after 30 seconds."], "Үлгінің шектеулері.": ["Ограничения прототипа.", "Prototype limitations."], "Бір сілтеме арқылы шифрмәтінді серверден тек бір рет алуға болады. Алушы мәтінді көшіріп немесе скриншот жасап сақтай алады. Ашу кезінде байланыс үзілсе, хабарлама жоғалуы мүмкін. Сервердегі сақтау мерзімі аяқталғанда капсула автоматты жойылады. Тегін сақтау қызметі қайта іске қосылса, әлі оқылмаған хабарламалар да жоғалуы мүмкін.": ["Шифротекст можно получить по ссылке только один раз. Получатель может сохранить текст копированием или скриншотом. При обрыве связи во время открытия сообщение может потеряться. Капсула автоматически удаляется по истечении срока. Перезапуск бесплатного хранилища может удалить ещё не прочитанные сообщения.", "Ciphertext can be retrieved through a link only once. The recipient can copy the text or take a screenshot. A connection failure during opening may lose the message. Capsules expire automatically. Restarting the free storage service may also lose unread messages."], "СӨЗДІҢ САЛМАҒЫ БАР. ІЗІ ҚАЛМАСА ДА БОЛАДЫ.": ["СЛОВА ИМЕЮТ ВЕС. ИМ НЕ ОБЯЗАТЕЛЬНО ОСТАВЛЯТЬ СЛЕД.", "WORDS HAVE WEIGHT. THEY NEED NOT LEAVE A TRACE."], "Криптография бойынша оқу жобасы · 2026": ["Учебный проект по криптографии · 2026", "Cryptography study project · 2026"], "Жабу": ["Закрыть", "Close"], "Бір рет ашылатын капсула": ["Капсула на одно открытие", "A capsule that opens once"], "Тек бір рет оқыңыз.": ["Прочитайте только один раз.", "Read it only once."], "Ашу мерзімі аяқталды": ["Срок открытия истёк", "Opening time expired"], "Файл тым үлкен. Ең көбі 2 МБ файл таңдаңыз.": ["Файл слишком большой. Выберите файл до 2 МБ.", "File too large. Choose a file up to 2 MB."], "Әлі ашылмады": ["Ещё не открыто", "Not opened yet"], "Оқылды": ["Прочитано", "Read"], "Жіберуші жойды": ["Удалено отправителем", "Revoked by sender"], "Мерзімі аяқталды": ["Срок истёк", "Expired"], "Күйі қолжетімсіз": ["Статус недоступен", "Status unavailable"], "Белгісіз": ["Неизвестно", "Unknown"], "QR-кодты жасау мүмкін болмады. Сілтемені көшіріп жіберіңіз.": ["Не удалось создать QR-код. Скопируйте и отправьте ссылку.", "Could not create the QR code. Copy and send the link instead."], "QR-код PNG суреті ретінде жүктелді. Оны тек алушыға беріңіз.": ["QR-код сохранён в PNG. Передавайте его только получателю.", "QR code saved as PNG. Share it only with the recipient."], "Күйі әр 10 секунд сайын автоматты жаңарады.": ["Статус автоматически обновляется каждые 10 секунд.", "Status updates automatically every 10 seconds."], "Басқару сілтемесі жарамсыз, күй жазбасының мерзімі аяқталған немесе қойма қайта іске қосылған.": ["Ссылка управления недействительна, запись статуса истекла или хранилище перезапущено.", "The management link is invalid, the status record expired, or storage restarted."], "Күйін жаңарту мүмкін болмады. Интернет байланысын тексеріп, қайта көріңіз.": ["Не удалось обновить статус. Проверьте подключение и повторите попытку.", "Could not refresh the status. Check your connection and try again."], "Хабарлама жойылып жатыр…": ["Удаляем сообщение…", "Deleting message…"], "Хабарлама жойылды. Алушы оны енді аша алмайды.": ["Сообщение удалено. Получатель больше не сможет его открыть.", "Message deleted. The recipient can no longer open it."], "Жою орындалмады: хабарлама оқылған немесе мерзімі аяқталған.": ["Удаление не выполнено: сообщение уже прочитано или срок истёк.", "Could not revoke: the message was already read or expired."], "Жоюды растау мүмкін болмады. Күйін жаңартып тексеріңіз.": ["Не удалось подтвердить удаление. Обновите статус для проверки.", "Could not confirm deletion. Refresh the status to check."], "Басқару сілтемесі көшірілді. Оны алушыға жібермеңіз.": ["Ссылка управления скопирована. Не отправляйте её получателю.", "Management link copied. Do not send it to the recipient."], "Ctrl+C немесе ⌘C пернелерін басыңыз.": ["Нажмите Ctrl+C или ⌘C.", "Press Ctrl+C or ⌘C."], "Хабарлама жазыңыз немесе файл таңдаңыз.": ["Напишите сообщение или выберите файл.", "Write a message or choose a file."], "Мәтін мен файл шифрланып жатыр…": ["Шифруем текст и файл…", "Encrypting text and file…"], "Үш минут аяқталды. Хабарлама енді ашылмайды.": ["Три минуты истекли. Сообщение больше нельзя открыть.", "Three minutes have passed. The message can no longer be opened."], "Капсула шифрланды. Кілт жасалды.": ["Капсула зашифрована. Ключ создан.", "Capsule encrypted. Key created."], "Капсуланы сақтау мүмкін болмады. Интернет байланысын тексеріп, қайта көріңіз. Сервердің оянуы бір минутқа созылуы мүмкін.": ["Не удалось сохранить капсулу. Проверьте подключение и повторите попытку. Пробуждение сервера может занять минуту.", "Could not save the capsule. Check your connection and try again. The server may take a minute to wake up."], "Сілтеме көшірілді. Оны құпия кілт сияқты сақтаңыз.": ["Ссылка скопирована. Храните её как секретный ключ.", "Link copied. Keep it safe like a secret key."], "Сілтеме белгіленді. Ctrl+C немесе ⌘C пернелерін басыңыз.": ["Ссылка выделена. Нажмите Ctrl+C или ⌘C.", "Link selected. Press Ctrl+C or ⌘C."], "Сөздер өшті.": ["Слова исчезли.", "The words are gone."], "Тек әсері қалды.": ["Осталось лишь впечатление.", "Only the impression remains."], "Капсула серверден жойылды. Бұл сілтемемен хабарламаны қайта алу мүмкін емес.": ["Капсула удалена с сервера. Повторно получить сообщение по этой ссылке нельзя.", "The capsule was deleted from the server. This link cannot retrieve the message again."], "Сілтеме жарамсыз.": ["Ссылка недействительна.", "Invalid link."], "Сілтемеде капсула идентификаторы жоқ.": ["В ссылке нет идентификатора капсулы.", "The link has no capsule identifier."], "Түймені басқанда капсула серверден біржола алынады. Мәтін осы экранда 30 секунд көрінеді. Байланыс үзілсе, хабарлама жоғалуы мүмкін.": ["При нажатии капсула удаляется с сервера. Текст и файл доступны на этом экране 30 секунд. При обрыве связи сообщение может потеряться.", "Pressing the button removes the capsule from the server. Text and file are available on this screen for 30 seconds. A connection failure may lose the message."], "Ашу және жою": ["Открыть и удалить", "Open and delete"], "Хабарлама қолжетімсіз.": ["Сообщение недоступно.", "Message unavailable."], "Ол бұрын оқылған, мерзімі аяқталған немесе сілтеме жарамсыз.": ["Оно уже прочитано, срок истёк или ссылка недействительна.", "It was already read, has expired, or the link is invalid."], "Оқыңыз. Содан кейін жойыңыз.": ["Прочитайте. Затем удалите.", "Read it. Then erase it."], "Қорғалған файл": ["Защищённый файл", "Encrypted file"], "Файлды 30 секунд ішінде жүктеп алыңыз. Жүктелген көшірме құрылғыңызда қалады. Файлды тек сенетін жіберушіден болса ашыңыз.": ["Скачайте файл в течение 30 секунд. Скачанная копия останется на вашем устройстве. Открывайте файлы только от отправителя, которому доверяете.", "Download the file within 30 seconds. The downloaded copy stays on your device. Only open files from a sender you trust."], "Хабарламаны оқу уақыты": ["Время для чтения сообщения", "Message reading time"], "Капсула серверден жойылды. Уақыт аяқталғанда мәтін экраннан өшеді.": ["Капсула удалена с сервера. По истечении времени текст и ссылка на файл исчезнут с экрана.", "The capsule was deleted from the server. When time runs out, the text and file link disappear from the screen."], "Экраннан қазір өшіру": ["Стереть с экрана сейчас", "Erase from screen now"], "Капсула жойылды.": ["Капсула удалена.", "Capsule deleted."], "Ашу мүмкін болмады.": ["Не удалось открыть.", "Could not open."], "Байланыс үзілді немесе сілтеме жарамсыз. Сервер хабарламаны беріп үлгерсе, ол жойылған болуы мүмкін. Қайта көру үшін сілтемені қайта ашыңыз.": ["Связь прервалась или ссылка недействительна. Если сервер успел передать сообщение, оно могло быть удалено. Чтобы повторить попытку, откройте ссылку заново.", "The connection failed or the link is invalid. If the server already delivered the message, it may be gone. Reopen the link to try again."], "Хабарлама бұрын оқылған немесе ашу мерзімі аяқталған.": ["Сообщение уже прочитано или срок открытия истёк.", "The message was already read or its opening time expired."], "Басқару сілтемесі жарамсыз.": ["Ссылка управления недействительна.", "Invalid management link."], "КҮЛ — басқа адамға жіберілетін, AES-GCM арқылы шифрланған бір рет оқылатын хабарламалар сервисі.": ["КҮЛ — сервис одноразовых сообщений с шифрованием AES-GCM.", "KUL — one-time messages encrypted with AES-GCM."]};
+            const normalize=value=>value.replace(/\s+/g,' ').trim();
+            let language='kk';
+            try { const saved=localStorage.getItem('kul-language');if(['kk','ru','en'].includes(saved))language=saved; } catch {}
+            const textMemory=new WeakMap(),attributeMemory=new WeakMap();
+            function phrase(source) {
+                const value=normalize(source),entry=dictionary[value];
+                if(language==='kk')return source;
+                if(entry)return entry[language==='ru'?0:1];
+                const variants=[
+                    [/^Ашуға қалған уақыт: (.*)$/,['До окончания срока: ','Time left to open: ']],
+                    [/^Соңғы өзгеріс: (.*)$/,['Последнее изменение: ','Last changed: ']],
+                    [/^Файлды жүктеу: (.*)$/,['Скачать файл: ','Download file: ']]
+                ];
+                const status=value.match(/^Күйі: (.*)$/);
+                if(status)return (language==='ru'?'Статус: ':'Status: ')+phrase(status[1]);
+                const seconds=value.match(/^Қалған уақыт: (\d+) секунд$/);
+                if(seconds)return language==='ru'?'Осталось: '+seconds[1]+' сек.':'Time remaining: '+seconds[1]+' s';
+                for(const [pattern,prefixes] of variants) {
+                    const match=value.match(pattern);
+                    if(match)return prefixes[language==='ru'?0:1]+match[1].replace(/ КБ$/,' KB');
+                }
+                if(/ · [\d.]+ КБ$/.test(value))return value.replace(/ КБ$/,' KB');
+                return source;
+            }
+            function translateText(node) {
+                if(!node.parentElement || node.parentElement.closest('script,style,textarea,input,[data-no-translate],.message[data-user-content="true"]'))return;
+                const before=node.nodeValue,old=textMemory.get(node);
+                const source=old && old.output===before?old.source:before;
+                const translated=phrase(source);
+                const output=translated===source?source:(source.match(/^\s*/)[0]+translated+source.match(/\s*$/)[0]);
+                textMemory.set(node,{source,output});
+                if(before!==output)node.nodeValue=output;
+            }
+            let observer;
+            function applyLanguage() {
+                observer?.disconnect();
+                document.documentElement.lang=language;
+                const walker=document.createTreeWalker(document.documentElement,NodeFilter.SHOW_TEXT);
+                let node;while(node=walker.nextNode())translateText(node);
+                for(const element of document.querySelectorAll('[aria-label],[placeholder],meta[name="description"]')) {
+                    let memory=attributeMemory.get(element);if(!memory){memory={};attributeMemory.set(element,memory);}
+                    for(const attr of ['aria-label','placeholder',...(element.tagName==='META'?['content']:[])]) {
+                        if(!element.hasAttribute(attr))continue;
+                        const before=element.getAttribute(attr),old=memory[attr];
+                        const source=old && old.output===before?old.source:before,output=phrase(source);
+                        memory[attr]={source,output};if(before!==output)element.setAttribute(attr,output);
+                    }
+                }
+                document.querySelectorAll('[data-language]').forEach(button=>button.setAttribute('aria-pressed',String(button.dataset.language===language)));
+                observer?.observe(document.documentElement,{subtree:true,childList:true,characterData:true,attributes:true,attributeFilter:['aria-label','placeholder']});
+            }
+            document.querySelectorAll('[data-language]').forEach(button=>button.addEventListener('click',()=> {
+                language=button.dataset.language;
+                try {localStorage.setItem('kul-language',language);} catch {}
+                applyLanguage();
+            }));
+            observer=new MutationObserver(applyLanguage);
+            applyLanguage();
+        })();
+
         </script>
     </body>
 </html>
