@@ -835,6 +835,10 @@
         #qr-panel { margin-top: 24px; padding-top: 20px; border-top: 1px solid #ffffff26; }
             .qr-heading { font-size: 1rem; margin-bottom: 16px; }
             #qr-canvas { display: block; width: min(100%, 280px); height: auto; background: #fff; border-radius: 12px; image-rendering: pixelated; }
+        .attachment-field { margin: 24px 0; padding: 20px 0; border-top: 1px solid #ffffff26; border-bottom: 1px solid #ffffff26; }
+            input[type="file"] { width:100%; font:inherit; font-size: .9rem; padding:12px; box-sizing:border-box; }
+            input[type="file"]::file-selector-button { font:inherit; padding:8px 12px; margin-right:12px; cursor:pointer; }
+            .file-download { display:inline-block; margin:16px 0; overflow-wrap:anywhere; }
         </style>
         <meta name="description" content="КҮЛ — басқа адамға жіберілетін, AES-GCM арқылы шифрланған бір рет оқылатын хабарламалар сервисі.">
     </head>
@@ -984,7 +988,7 @@
                         <label for="text">
                             Хабарламаңыз
                         </label>
-                        <textarea id="text" maxlength="5000" placeholder="Кейбір ойды бір-ақ рет айтуға болады…" required></textarea>
+                        <textarea id="text" maxlength="5000" placeholder="Кейбір ойды бір-ақ рет айтуға болады…"></textarea>
                         <div class="counter">
                             <span id="count">
                                 0
@@ -992,7 +996,14 @@
                             / 5000
                         </div>
                         <div class="settings">
-                            <label for="ttl">
+                            <div class="attachment-field">
+                            <label for="attachment">Сурет немесе құжат қосу</label>
+                            <input id="attachment" type="file" aria-describedby="file-help file-info">
+                            <p id="file-help" class="privacy">Бір файл, ең көбі 2 МБ. Файлдың өзі мен атауы браузерде шифрланады. Мәтінсіз файл жіберуге де болады.</p>
+                            <p id="file-info" class="privacy" role="status">Файл таңдалмаған.</p>
+                            <button id="remove-file" class="secondary" type="button" hidden>Файлды алып тастау</button>
+                        </div>
+                        <label for="ttl">
                                 Ашуға берілетін уақыт
                             </label>
                             <select id="ttl">
@@ -3488,13 +3499,57 @@ var qrcode = function() {
                 state.update();
                 return state;
             }
-            const b64=a=>btoa(String.fromCharCode(...new Uint8Array(a))).replaceAll('+','-').replaceAll('/','_').replaceAll('=','');
+            const b64=a=> {
+                const bytes=new Uint8Array(a); let binary='';
+                for(let i=0;i<bytes.length;i+=32768)binary+=String.fromCharCode(...bytes.subarray(i,i+32768));
+                return btoa(binary).replaceAll('+','-').replaceAll('/','_').replaceAll('=','');
+            };
             const un64=s=>Uint8Array.from(atob(s.replaceAll('-','+').replaceAll('_','/')),c=>c.charCodeAt(0));
             const status=t=>$('status').textContent=t;
             $('text').addEventListener('input',()=> {
                 $('count').textContent=$('text').value.length
             }
             );
+            const MAX_FILE=2*1024*1024;
+            const FILE_MAGIC=enc.encode('KULFILE1');
+            let attachmentUrl=null;
+            function clearAttachmentUrl() {
+                if(attachmentUrl)URL.revokeObjectURL(attachmentUrl);
+                attachmentUrl=null;
+            }
+            function clearFile() {
+                $('attachment').value='';
+                $('file-info').textContent='Файл таңдалмаған.';
+                $('remove-file').hidden=true;
+            }
+            $('remove-file').onclick=clearFile;
+            $('attachment').onchange=()=> {
+                const file=$('attachment').files[0];
+                if(!file){clearFile();return;}
+                if(file.size>MAX_FILE){clearFile();$('file-info').textContent='Файл тым үлкен. Ең көбі 2 МБ файл таңдаңыз.';return;}
+                $('file-info').textContent=file.name+' · '+(file.size/1024).toFixed(1)+' КБ';
+                $('remove-file').hidden=false;
+            };
+            async function packMessage(text,file) {
+                if(!file)return enc.encode(text);
+                if(file.size>MAX_FILE)throw Error('file_size');
+                const bytes=new Uint8Array(await file.arrayBuffer());
+                const header=enc.encode(JSON.stringify({version:1,text,name:file.name.slice(0,255),size:bytes.length}));
+                const payload=new Uint8Array(12+header.length+bytes.length);
+                payload.set(FILE_MAGIC);new DataView(payload.buffer).setUint32(8,header.length);
+                payload.set(header,12);payload.set(bytes,12+header.length);
+                return payload;
+            }
+            function unpackMessage(plain) {
+                const bytes=new Uint8Array(plain);
+                if(bytes.length<12 || !FILE_MAGIC.every((v,i)=>bytes[i]===v))return {text:dec.decode(bytes)};
+                const length=new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength).getUint32(8);
+                if(length>65536 || length>bytes.length-12)throw Error('file_format');
+                const meta=JSON.parse(dec.decode(bytes.subarray(12,12+length)));
+                const file=bytes.subarray(12+length);
+                if(meta.version!==1 || typeof meta.text!=='string' || meta.text.length>5000 || typeof meta.name!=='string' || meta.size!==file.length || file.length>MAX_FILE)throw Error('file_format');
+                return {text:meta.text,file,name:meta.name.replace(/[\\/\x00-\x1f\x7f]/g,'_').slice(0,255)||'file'};
+            }
             const deliveryLabels={waiting:'Әлі ашылмады',read:'Оқылды',revoked:'Жіберуші жойды',expired:'Мерзімі аяқталды',unavailable:'Күйі қолжетімсіз'};
             function resetQr(disabled=false) {
                 $('qr-panel').hidden=true;
@@ -3610,8 +3665,9 @@ var qrcode = function() {
             };
             $('form').addEventListener('submit',async e=> {
                 e.preventDefault();
-                if(!$('text').value.trim()) {
-                    status('Шифрлағыңыз келетін хабарламаны жазыңыз.');
+                const selectedFile=$('attachment').files[0];
+                if(!$('text').value.trim() && !selectedFile) {
+                    status('Хабарлама жазыңыз немесе файл таңдаңыз.');
                     $('text').focus();
                     return
                 }
@@ -3623,11 +3679,13 @@ var qrcode = function() {
                         name:'AES-GCM',length:256
                     }
                     ,true,['encrypt','decrypt']);
+                    status('Мәтін мен файл шифрланып жатыр…');
+                    const payload=await packMessage($('text').value,selectedFile);
                     const iv=crypto.getRandomValues(new Uint8Array(12));
                     const data=await crypto.subtle.encrypt( {
                         name:'AES-GCM',iv
                     }
-                    ,key,enc.encode($('text').value));
+                    ,key,payload);
                     const raw=await crypto.subtle.exportKey('raw',key);
                     const selectedTtl=Number($('ttl').value);
                     const ownerSecret=b64(crypto.getRandomValues(new Uint8Array(32)));
@@ -3654,6 +3712,7 @@ var qrcode = function() {
                             status('Үш минут аяқталды. Хабарлама енді ашылмайды.');
                         });
                     }
+                    clearFile();
                     $('text').value='';
                     $('count').textContent='0';
                     status('Капсула шифрланды. Кілт жасалды.');
@@ -3681,6 +3740,7 @@ var qrcode = function() {
             }
             ;
             function show(title) {
+                clearAttachmentUrl();
                 stopReadingTimer();
                 stopWaitTimer(recipientWait);
                 $('dialog-title').textContent=title;
@@ -3695,6 +3755,7 @@ var qrcode = function() {
                 return p
             }
             function burn() {
+                clearAttachmentUrl();
                 stopReadingTimer();
                 $('dialog-body').replaceChildren();
                 $('dialog-title').textContent='Сөздер өшті.';
@@ -3750,8 +3811,19 @@ var qrcode = function() {
                         $('dialog-body').replaceChildren();
                         const msg=document.createElement('div');
                         msg.className='message';
-                        msg.textContent=dec.decode(plain);
+                        const content=unpackMessage(plain);
+                        msg.textContent=content.text || 'Қорғалған файл';
                         $('dialog-body').append(msg);
+                        if(content.file) {
+                            clearAttachmentUrl();
+                            attachmentUrl=URL.createObjectURL(new Blob([content.file],{type:'application/octet-stream'}));
+                            const download=document.createElement('a');
+                            download.className='secondary file-download';
+                            download.href=attachmentUrl;download.download=content.name;
+                            download.textContent='Файлды жүктеу: '+content.name+' · '+(content.file.length/1024).toFixed(1)+' КБ';
+                            $('dialog-body').append(download);
+                            para('Файлды 30 секунд ішінде жүктеп алыңыз. Жүктелген көшірме құрылғыңызда қалады. Файлды тек сенетін жіберушіден болса ашыңыз.');
+                        }
                         const line=document.createElement('div');
                         line.className='burnline';
                         $('dialog-body').append(line);
@@ -3826,6 +3898,7 @@ var qrcode = function() {
             $('preview').onclick=()=>consume(current);
             $('close').onclick=()=>$('dialog').close();
             $('dialog').addEventListener('close',()=> {
+                clearAttachmentUrl();
                 stopWaitTimer(recipientWait);
                 stopReadingTimer();
                 $('dialog-body').replaceChildren()

@@ -4,7 +4,8 @@ import { randomBytes, timingSafeEqual } from 'node:crypto';
 
 const PORT = Number(process.env.PORT || 8000);
 const ORIGINS = new Set((process.env.ALLOWED_ORIGINS || 'https://kul-messages.onrender.com').split(',').map(x => x.trim()));
-const MAX_BODY = 40000;
+const MAX_CIPHER = Math.ceil((2*1024*1024+65536+16)*4/3);
+const MAX_BODY = MAX_CIPHER+1024;
 const TTL = new Set([180000, 3600000, 86400000, 604800000]);
 let redis;
 const memory = new Map();
@@ -103,7 +104,7 @@ export const server = http.createServer(async (req,res) => {
       if (path === '/api/messages') {
         const {iv,data,ttl,token,ownerToken} = await body(req);
         if ((ownerToken !== undefined && !/^[A-Za-z0-9_-]{43}$/.test(ownerToken)) || !TTL.has(ttl) || !/^[A-Za-z0-9_-]{16}$/.test(iv || '') ||
-            !/^[A-Za-z0-9_-]{22,28000}$/.test(data || '') || !/^[A-Za-z0-9_-]{43}$/.test(token || ''))
+            (typeof data !== 'string' || data.length<22 || data.length>MAX_CIPHER || !/^[A-Za-z0-9_-]+$/.test(data)) || !/^[A-Za-z0-9_-]{43}$/.test(token || ''))
           return reply(res,400,{error:'invalid'});
         const id = randomBytes(24).toString('base64url');
         const record = {iv,data,token,ttl,expires:Date.now()+ttl};

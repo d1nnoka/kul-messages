@@ -82,3 +82,31 @@ test('concurrent revoke and consume agree on exactly one terminal outcome',async
  assert.equal(state,read.status===200?'read':'revoked');
  assert.equal((await consume(id,token(raw))).status,404);
 });
+
+test('encrypted maximum-size attachment preserves bytes and metadata, rejects oversized ciphertext',async()=>{
+ const {readFile}=await import('node:fs/promises');
+ const html=await readFile(new URL('./index.html',import.meta.url),'utf8');
+ const source=html.slice(html.indexOf('            async function packMessage('),html.indexOf('            const deliveryLabels='));
+ const enc=new TextEncoder(),dec=new TextDecoder();
+ const {packMessage,unpackMessage}=new Function('enc','dec','MAX_FILE','FILE_MAGIC',source+';return {packMessage,unpackMessage};')(enc,dec,2*1024*1024,enc.encode('KULFILE1'));
+ const file=new File([randomBytes(2*1024*1024)],'құпия-сурет.png');
+ const payload=await packMessage('Құжат пен мәтін',file);
+ const raw=randomBytes(32),iv=randomBytes(12);
+ const key=await webcrypto.subtle.importKey('raw',raw,'AES-GCM',false,['encrypt','decrypt']);
+ const data=await webcrypto.subtle.encrypt({name:'AES-GCM',iv},key,payload);
+ const headers={'Content-Type':'application/json','X-Forwarded-For':'file-test'};
+ const response=await fetch(base+'/api/messages',{method:'POST',headers,body:JSON.stringify({data:b64(data),iv:b64(iv),token:token(raw),ttl:180000})});
+ assert.equal(response.status,201);
+ const {id}=await response.json();
+ const result=await fetch(base+'/api/messages/'+id+'/consume',{method:'POST',headers:{...headers,Authorization:'Bearer '+token(raw)},body:'{}'});
+ assert.equal(result.status,200);
+ const record=await result.json();
+ const plain=await webcrypto.subtle.decrypt({name:'AES-GCM',iv:Buffer.from(record.iv,'base64url')},key,Buffer.from(record.data,'base64url'));
+ const content=unpackMessage(plain);
+ assert.equal(content.text,'Құжат пен мәтін');assert.equal(content.name,file.name);
+ assert.deepEqual(Buffer.from(content.file),Buffer.from(await file.arrayBuffer()));
+ assert.equal(unpackMessage(enc.encode('Ескі хабарлама').buffer).text,'Ескі хабарлама');
+ await assert.rejects(packMessage('',new File([new Uint8Array(2*1024*1024+1)],'big.bin')),/file_size/);
+ assert.equal((await fetch(base+'/api/messages',{method:'POST',headers,body:JSON.stringify({data:'A'.repeat(3000000),iv:b64(iv),token:token(raw),ttl:180000})})).status,400);
+ assert.equal((await fetch(base+'/api/messages/'+id+'/consume',{method:'POST',headers:{...headers,Authorization:'Bearer '+token(raw)},body:'{}'})).status,404);
+});
