@@ -5,7 +5,7 @@ import { randomBytes, timingSafeEqual } from 'node:crypto';
 const PORT = Number(process.env.PORT || 8000);
 const ORIGINS = new Set((process.env.ALLOWED_ORIGINS || 'https://kul-messages.onrender.com').split(',').map(x => x.trim()));
 const MAX_BODY = 40000;
-const TTL = new Set([3600000, 86400000, 604800000]);
+const TTL = new Set([180000, 3600000, 86400000, 604800000]);
 let redis;
 const memory = new Map();
 if (process.env.REDIS_URL) {

@@ -36,3 +36,11 @@ test('foreign origin and invalid lifetime rejected',async()=>{
  assert.equal((await fetch(base+'/api/messages',{method:'POST',headers:{Origin:'https://bad.example','Content-Type':'application/json'},body:'{}'})).status,403);
  assert.equal((await fetch(base+'/api/messages',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'})).status,400);
 });
+
+test('three-minute lifetime accepted and assigned by server',async()=>{
+ const before=Date.now();
+ const r=await fetch(base+'/api/messages',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({iv:b64(randomBytes(12)),data:b64(randomBytes(32)),ttl:180000,token:b64(randomBytes(32))})});
+ assert.equal(r.status,201);
+ const record=await r.json();
+ assert.ok(record.expires>=before+180000 && record.expires<=Date.now()+180000);
+});
