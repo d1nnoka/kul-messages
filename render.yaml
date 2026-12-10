@@ -1,13 +1,25 @@
 services:
   - type: web
-    name: kul-messages
-    runtime: static
-    buildCommand: echo "Static site ready"
-    staticPublishPath: .
-    headers:
-      - path: /*
-        name: X-Content-Type-Options
-        value: nosniff
-      - path: /*
-        name: Referrer-Policy
-        value: no-referrer
+    name: kul-api
+    runtime: node
+    region: frankfurt
+    plan: free
+    buildCommand: npm ci --omit=dev
+    startCommand: npm start
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: REDIS_URL
+        fromService:
+          type: keyvalue
+          name: kul-capsules
+          property: connectionString
+      - key: ALLOWED_ORIGINS
+        value: https://kul-messages.onrender.com,https://kul-api.onrender.com
+  - type: keyvalue
+    name: kul-capsules
+    region: frankfurt
+    plan: free
+    maxmemoryPolicy: noeviction
+    ipAllowList: []

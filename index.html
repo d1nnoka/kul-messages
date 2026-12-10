@@ -3,6 +3,7 @@
     <head>
         <meta charset="utf-8">
         <meta name="viewport" content="width=device-width,initial-scale=1">
+        <meta name="api-base" content="https://kul-api.onrender.com">
         <meta name="theme-color" content="#11120f">
         <title>
             КҮЛ — із қалдырмайтын сөздер
@@ -814,7 +815,7 @@
                 .truth strong { white-space: normal; }
             }
         </style>
-        <meta name="description" content="КҮЛ — AES-GCM арқылы шифрлайтын, бір рет оқылатын хабарламалардың жергілікті оқу үлгісі.">
+        <meta name="description" content="КҮЛ — басқа адамға жіберілетін, AES-GCM арқылы шифрланған бір рет оқылатын хабарламалар сервисі.">
     </head>
     <body>
         <header>
@@ -955,7 +956,7 @@
                             ҚОРҒАЛҒАН КАПСУЛА
                         </span>
                         <span>
-                            ЖЕРГІЛІКТІ ҮЛГІ
+                            СЕРВЕРГЕ ҚОСЫЛҒАН
                         </span>
                     </div>
                     <form id="form">
@@ -989,7 +990,7 @@
                             Құпия сілтеме жасау
                         </button>
                         <p class="privacy">
-                            Мәтін браузерде шифрланады. Жергілікті қоймада тек шифрмәтін сақталады. Кілт сілтемеде болады.
+                            Мәтін браузерде шифрланады. Серверде тек шифрмәтін сақталады. Шифрды шешетін кілт сілтеме фрагментінде қалады.
                         </p>
                     </form>
                     <div class="notice" id="status" role="status" aria-live="polite">
@@ -1008,7 +1009,7 @@
                             </button>
                         </div>
                         <p class="privacy">
-                            Сілтеме тек осы браузерде және осы құрылғыда жұмыс істейді. Үлгіні ашқан кезде капсула жойылады.
+                            Сілтемені басқа адамға жіберіңіз. Оны алған адам хабарламаны бір рет ала алады. Өзіңіз ашсаңыз, сілтеме жұмсалады.
                         </p>
                     </div>
                 </div>
@@ -1051,7 +1052,7 @@
                             Ашу
                         </h3>
                         <p>
-                            Кілт сілтеме фрагментінде орналасады. Бұл үлгіде капсуланы тек хабарлама жасалған браузерде ашуға болады.
+                            Кілт сілтеме фрагментінде орналасады. Сілтемені алған адам капсуланы кез келген құрылғыдан бір рет аша алады.
                         </p>
                     </article>
                     <article class="step">
@@ -1062,7 +1063,7 @@
                             Жою
                         </h3>
                         <p>
-                            Жергілікті жазба шифрды шешуге дейін жойылады. Ашылған мәтін 30 секундтан кейін экраннан да өшеді.
+                            Сервер шифрмәтінді берген сәтте жазбаны атомарлы түрде жояды. Ашылған мәтін 30 секундтан кейін экраннан да өшеді.
                         </p>
                     </article>
                 </div>
@@ -1071,7 +1072,7 @@
                         Үлгінің шектеулері.
                     </strong>
                     <span>
-                        Бұл — жергілікті оқу үлгісі. Скриншот жасауға, мәтінді көшіруге, сақтық көшірмелерді қалпына келтіруге немесе браузер кеңейтімдерінің қол жеткізуіне тосқауыл қоймайды. Бірнеше қойындыда қатар ашқанда бір рет оқуға қатаң кепілдік жоқ. Құрылғылар арасында хат алмасу үшін хабарламаны атомарлы түрде жоятын сервер қажет.
+                        Бір сілтеме арқылы шифрмәтінді серверден тек бір рет алуға болады. Алушы мәтінді көшіріп немесе скриншот жасап сақтай алады. Ашу кезінде байланыс үзілсе, хабарлама жоғалуы мүмкін. Сервердегі сақтау мерзімі аяқталғанда капсула автоматты жойылады. Тегін сақтау қызметі қайта іске қосылса, әлі оқылмаған хабарламалар да жоғалуы мүмкін.
                     </span>
                 </div>
             </section>
@@ -1101,9 +1102,13 @@
             </div>
         </dialog>
         <script>
-            
             'use strict';
-            const $=id=>document.getElementById(id),prefix='pepel-v1:',enc=new TextEncoder(),dec=new TextDecoder();
+            const $=id=>document.getElementById(id),enc=new TextEncoder(),dec=new TextDecoder();
+            const API = document.querySelector('meta[name=api-base]')?.content || '';
+            const accessToken = async raw => b64(await crypto.subtle.digest('SHA-256', raw));
+            async function request(path, options) {
+                return fetch(API + path, {...options, cache: 'no-store', credentials: 'omit'});
+            }
             let current='',timer;
             const b64=a=>btoa(String.fromCharCode(...new Uint8Array(a))).replaceAll('+','-').replaceAll('/','_').replaceAll('=','');
             const un64=s=>Uint8Array.from(atob(s.replaceAll('-','+').replaceAll('_','/')),c=>c.charCodeAt(0));
@@ -1112,25 +1117,6 @@
                 $('count').textContent=$('text').value.length
             }
             );
-            function cleanup() {
-                try {
-                    for(let i=localStorage.length-1;
-                    i>=0;
-                    i--) {
-                        const k=localStorage.key(i);
-                        if(k.startsWith(prefix)) {
-                            try {
-                                if(JSON.parse(localStorage.getItem(k)).expires<Date.now())localStorage.removeItem(k)
-                            }
-                            catch {
-                                localStorage.removeItem(k)
-                            }
-                        }
-                    }
-                }
-                catch {
-                }
-            }
             $('form').addEventListener('submit',async e=> {
                 e.preventDefault();
                 if(!$('text').value.trim()) {
@@ -1142,21 +1128,22 @@
                 btn.disabled=true;
                 try {
                     if(!crypto.subtle)throw Error('crypto');
-                    cleanup();
                     const key=await crypto.subtle.generateKey( {
                         name:'AES-GCM',length:256
                     }
                     ,true,['encrypt','decrypt']);
-                    const iv=crypto.getRandomValues(new Uint8Array(12)),id=b64(crypto.getRandomValues(new Uint8Array(18)));
+                    const iv=crypto.getRandomValues(new Uint8Array(12));
                     const data=await crypto.subtle.encrypt( {
                         name:'AES-GCM',iv
                     }
                     ,key,enc.encode($('text').value));
-                    localStorage.setItem(prefix+id,JSON.stringify( {
-                        iv:b64(iv),data:b64(data),expires:Date.now()+Number($('ttl').value)
-                    }
-                    ));
                     const raw=await crypto.subtle.exportKey('raw',key);
+                    const response=await request('/api/messages', {
+                        method:'POST', headers:{'Content-Type':'application/json'},
+                        body:JSON.stringify({iv:b64(iv),data:b64(data),ttl:Number($('ttl').value),token:await accessToken(raw)})
+                    });
+                    if(!response.ok) throw Error('server');
+                    const {id}=await response.json();
                     current=location.href.split('#')[0]+'#capsule='+id+'.'+b64(raw);
                     $('link').value=current;
                     $('result').hidden=false;
@@ -1165,7 +1152,7 @@
                     status('Капсула шифрланды. Кілт жасалды.');
                 }
                 catch(err) {
-                    status('Капсуланы жасау мүмкін болмады. Қоймаға және Web Crypto қызметіне қолжетімділікті тексеріңіз. file:// орнына localhost қолданып көріңіз.')
+                    status('Капсуланы сақтау мүмкін болмады. Интернет байланысын тексеріп, қайта көріңіз. Сервердің оянуы бір минутқа созылуы мүмкін.')
                 }
                 finally {
                     btn.disabled=false
@@ -1201,7 +1188,7 @@
                 $('dialog-body').replaceChildren();
                 $('dialog-title').textContent='Сөздер өшті.';
                 para('Тек әсері қалды.','burned');
-                para('Капсула жойылды. Осы жергілікті қоймада оны қайта ашу мүмкін емес.');
+                para('Капсула серверден жойылды. Бұл сілтемемен хабарламаны қайта алу мүмкін емес.');
             }
             async function consume(url) {
                 const hash=url.split('#')[1]||'';
@@ -1212,7 +1199,7 @@
                 }
                 const parts=hash.slice(8).split('.');
                 show('Тек бір рет оқыңыз.');
-                const warn=para('Ашқан кезде шифрланған капсула осы браузерден жойылады. Мәтін 30 секунд көрінеді.');
+                const warn=para('Түймені басқанда капсула серверден біржола алынады. Мәтін осы экранда 30 секунд көрінеді. Байланыс үзілсе, хабарлама жоғалуы мүмкін.');
                 const open=document.createElement('button');
                 open.className='primary full';
                 open.textContent='Ашу және жою';
@@ -1221,22 +1208,20 @@
                     open.disabled=true;
                     try {
                         if(parts.length!==2)throw Error('invalid');
-                        const stored=localStorage.getItem(prefix+parts[0]);
-                        if(!stored) {
+                        if(!/^[A-Za-z0-9_-]{32}$/.test(parts[0]) || !/^[A-Za-z0-9_-]{43}$/.test(parts[1])) throw Error('invalid');
+                        const rawKey=un64(parts[1]);
+                        const response=await request('/api/messages/'+parts[0]+'/consume', {
+                            method:'POST', headers:{'Content-Type':'application/json','Authorization':'Bearer '+await accessToken(rawKey)},
+                            body:'{}'
+                        });
+                        if(response.status===404) {
                             $('dialog-body').replaceChildren();
-                            $('dialog-title').textContent='Мұнда енді хабарлама жоқ.';
-                            para('Капсула бұрын ашылған, жойылған немесе басқа браузерде жасалған.');
-                            return
+                            $('dialog-title').textContent='Хабарлама қолжетімсіз.';
+                            para('Ол бұрын оқылған, мерзімі аяқталған немесе сілтеме жарамсыз.');
+                            return;
                         }
-                        const record=JSON.parse(stored);
-                        if(Date.now()>record.expires) {
-                            localStorage.removeItem(prefix+parts[0]);
-                            $('dialog-body').replaceChildren();
-                            $('dialog-title').textContent='Уақыт аяқталды.';
-                            para('Капсуланың жарамдылық мерзімі аяқталды. Жергілікті жазба жойылды.');
-                            return
-                        }
-                        localStorage.removeItem(prefix+parts[0]);
+                        if(!response.ok) throw Error('network');
+                        const record=await response.json();
                         const key=await crypto.subtle.importKey('raw',un64(parts[1]), {
                             name:'AES-GCM'
                         }
@@ -1268,7 +1253,7 @@
                     catch {
                         $('dialog-body').replaceChildren();
                         $('dialog-title').textContent='Ашу мүмкін болмады.';
-                        para('Сілтеме бүлінген немесе кілт қате. Шифрды шешу басталса, капсула жойылып қойған.')
+                        para('Байланыс үзілді немесе сілтеме жарамсыз. Сервер хабарламаны беріп үлгерсе, ол жойылған болуы мүмкін. Қайта көру үшін сілтемені қайта ашыңыз.')
                     }
                 }
             }
@@ -1288,7 +1273,8 @@
                 }
                 consume(incoming)
             }
-            cleanup();
+
+        
         
         </script>
     </body>
