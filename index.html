@@ -569,6 +569,14 @@
                 margin:20px 0;
                 animation:drain 30s linear forwards
             }
+            .opening-timer {
+                color:var(--acid);
+                font:600 18px/1.5 ui-monospace,SFMono-Regular,monospace;
+                font-variant-numeric:tabular-nums;
+                margin:0 0 18px;
+            }
+            .opening-timer.urgent { color:#ffb17d; }
+            .opening-timer.expired { color:var(--muted); }
             .reading-timer {
                 color:var(--acid);
                 font:600 22px/1.4 ui-monospace,SFMono-Regular,monospace;
@@ -1004,6 +1012,7 @@
                     <div class="notice" id="status" role="status" aria-live="polite">
                     </div>
                     <div class="result" id="result" hidden>
+                        <p id="opening-countdown" class="opening-timer" role="timer" aria-live="off" hidden></p>
                         <label for="link">
                             Құпия сілтемеңіз
                         </label>
@@ -1118,10 +1127,31 @@
                 return fetch(API + path, {...options, cache: 'no-store', credentials: 'omit'});
             }
             let current='',timer,ticker,readingDeadline=0;
+            let senderWait,recipientWait;
             function stopReadingTimer() {
                 clearTimeout(timer);
                 clearInterval(ticker);
                 readingDeadline=0;
+            }
+            function stopWaitTimer(state) {
+                if(state) { clearInterval(state.tick); state.stopped=true; }
+            }
+            function startWaitTimer(element,remainingMs,onExpire) {
+                const state={deadline:Date.now()+Math.max(0,remainingMs),stopped:false};
+                state.update=()=> {
+                    if(state.stopped) return;
+                    const seconds=Math.max(0,Math.ceil((state.deadline-Date.now())/1000));
+                    const minutes=String(Math.floor(seconds/60)).padStart(2,'0');
+                    const rest=String(seconds%60).padStart(2,'0');
+                    element.hidden=false;
+                    element.textContent=seconds ? 'Ашуға қалған уақыт: '+minutes+':'+rest : 'Ашу мерзімі аяқталды';
+                    element.classList.toggle('urgent',seconds>0 && seconds<=30);
+                    element.classList.toggle('expired',seconds===0);
+                    if(seconds===0) { stopWaitTimer(state); onExpire(); }
+                };
+                state.tick=setInterval(state.update,250);
+                state.update();
+                return state;
             }
             const b64=a=>btoa(String.fromCharCode(...new Uint8Array(a))).replaceAll('+','-').replaceAll('/','_').replaceAll('=','');
             const un64=s=>Uint8Array.from(atob(s.replaceAll('-','+').replaceAll('_','/')),c=>c.charCodeAt(0));
@@ -1151,15 +1181,27 @@
                     }
                     ,key,enc.encode($('text').value));
                     const raw=await crypto.subtle.exportKey('raw',key);
+                    const selectedTtl=Number($('ttl').value);
                     const response=await request('/api/messages', {
                         method:'POST', headers:{'Content-Type':'application/json'},
-                        body:JSON.stringify({iv:b64(iv),data:b64(data),ttl:Number($('ttl').value),token:await accessToken(raw)})
+                        body:JSON.stringify({iv:b64(iv),data:b64(data),ttl:selectedTtl,token:await accessToken(raw)})
                     });
                     if(!response.ok) throw Error('server');
-                    const {id}=await response.json();
+                    const {id,remainingMs}=await response.json();
                     current=location.href.split('#')[0]+'#capsule='+id+'.'+b64(raw);
                     $('link').value=current;
                     $('result').hidden=false;
+                    stopWaitTimer(senderWait);
+                    $('copy').disabled=false;
+                    $('preview').disabled=false;
+                    $('opening-countdown').hidden=true;
+                    if(selectedTtl===180000) {
+                        senderWait=startWaitTimer($('opening-countdown'),remainingMs,()=> {
+                            $('copy').disabled=true;
+                            $('preview').disabled=true;
+                            status('Үш минут аяқталды. Хабарлама енді ашылмайды.');
+                        });
+                    }
                     $('text').value='';
                     $('count').textContent='0';
                     status('Капсула шифрланды. Кілт жасалды.');
@@ -1186,6 +1228,7 @@
             ;
             function show(title) {
                 stopReadingTimer();
+                stopWaitTimer(recipientWait);
                 $('dialog-title').textContent=title;
                 $('dialog-body').replaceChildren();
                 if(!$('dialog').open)$('dialog').showModal()
@@ -1235,6 +1278,11 @@
                             return;
                         }
                         if(!response.ok) throw Error('network');
+                        stopWaitTimer(recipientWait);
+                        if(url===current) {
+                            stopWaitTimer(senderWait);
+                            $('opening-countdown').hidden=true;
+                        }
                         const record=await response.json();
                         const key=await crypto.subtle.importKey('raw',un64(parts[1]), {
                             name:'AES-GCM'
@@ -1286,13 +1334,43 @@
                         para('Байланыс үзілді немесе сілтеме жарамсыз. Сервер хабарламаны беріп үлгерсе, ол жойылған болуы мүмкін. Қайта көру үшін сілтемені қайта ашыңыз.')
                     }
                 }
+                // Only request lifetime metadata. Opening a link never consumes the message.
+                try {
+                    if(parts.length===2 && /^[A-Za-z0-9_-]{32}$/.test(parts[0]) && /^[A-Za-z0-9_-]{43}$/.test(parts[1])) {
+                        const response=await request('/api/messages/'+parts[0]+'/status', {
+                            method:'POST', headers:{'Content-Type':'application/json','Authorization':'Bearer '+await accessToken(un64(parts[1]))},body:'{}'
+                        });
+                        if(!$('dialog').open || !open.isConnected || open.disabled) return;
+                        if(response.status===404) {
+                            open.disabled=true;
+                            para('Хабарлама бұрын оқылған немесе ашу мерзімі аяқталған.');
+                        } else if(response.ok) {
+                            const details=await response.json();
+                            if(details.ttl===180000) {
+                                const waiting=document.createElement('p');
+                                waiting.className='opening-timer';
+                                waiting.setAttribute('role','timer');
+                                waiting.setAttribute('aria-live','off');
+                                $('dialog-body').insertBefore(waiting,open);
+                                recipientWait=startWaitTimer(waiting,details.remainingMs,()=> {open.disabled=true;});
+                            }
+                        }
+                    }
+                } catch {
+                    // The read action remains available if the metadata request fails.
+                }
             }
             document.addEventListener('visibilitychange',()=> {
-                if(!document.hidden && readingDeadline && Date.now()>=readingDeadline) burn();
+                if(!document.hidden) {
+                    senderWait?.update();
+                    recipientWait?.update();
+                    if(readingDeadline && Date.now()>=readingDeadline) burn();
+                }
             });
             $('preview').onclick=()=>consume(current);
             $('close').onclick=()=>$('dialog').close();
             $('dialog').addEventListener('close',()=> {
+                stopWaitTimer(recipientWait);
                 stopReadingTimer();
                 $('dialog-body').replaceChildren()
             }

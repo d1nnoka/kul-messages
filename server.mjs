@@ -76,15 +76,21 @@ export const server = http.createServer(async (req,res) => {
             !/^[A-Za-z0-9_-]{22,28000}$/.test(data || '') || !/^[A-Za-z0-9_-]{43}$/.test(token || ''))
           return reply(res,400,{error:'invalid'});
         const id = randomBytes(24).toString('base64url');
-        const record = {iv,data,token,expires:Date.now()+ttl};
+        const record = {iv,data,token,ttl,expires:Date.now()+ttl};
         if (redis) await redis.set('kul:'+id,JSON.stringify(record),{PX:ttl,NX:true});
         else { if(memory.size>=1000) return reply(res,503,{error:'full'}); memory.set(id,record); }
-        return reply(res,201,{id,expires:record.expires});
+        return reply(res,201,{id,expires:record.expires,remainingMs:Math.max(0,record.expires-Date.now())});
       }
-      const match = path.match(/^\/api\/messages\/([A-Za-z0-9_-]{32})\/consume$/);
+      const match = path.match(/^\/api\/messages\/([A-Za-z0-9_-]{32})\/(consume|status)$/);
       if (!match) return reply(res,404,{error:'not_found'});
       const token = String(req.headers.authorization || '').replace(/^Bearer /,'');
       if (!/^[A-Za-z0-9_-]{43}$/.test(token)) return reply(res,404,{error:'unavailable'});
+      if (match[2] === 'status') {
+        const raw = redis ? await redis.get('kul:'+match[1]) : memory.get(match[1]);
+        const v = typeof raw === 'string' ? JSON.parse(raw) : raw;
+        if (!v || v.expires <= Date.now() || !tokenEqual(v.token,token)) return reply(res,404,{error:'unavailable'});
+        return reply(res,200,{ttl:v.ttl,remainingMs:Math.max(0,v.expires-Date.now())});
+      }
       let record;
       if (redis) {
         const v = await redis.eval(CONSUME,{keys:['kul:'+match[1]],arguments:[token]});

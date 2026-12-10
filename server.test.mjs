@@ -44,3 +44,15 @@ test('three-minute lifetime accepted and assigned by server',async()=>{
  const record=await r.json();
  assert.ok(record.expires>=before+180000 && record.expires<=Date.now()+180000);
 });
+
+test('lifetime status returns remaining time without consuming ciphertext',async()=>{
+ const {id,raw}=await create();
+ const inspect=()=>fetch(base+'/api/messages/'+id+'/status',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+token(raw)},body:'{}'});
+ const first=await inspect();assert.equal(first.status,200);
+ const details=await first.json();assert.equal(details.ttl,3600000);
+ assert.ok(details.remainingMs>0 && details.remainingMs<=3600000);
+ assert.equal(details.data,undefined);assert.equal(details.iv,undefined);assert.equal(details.token,undefined);
+ assert.equal((await inspect()).status,200);
+ assert.equal((await consume(id,token(raw))).status,200);
+ assert.equal((await inspect()).status,404);
+});
